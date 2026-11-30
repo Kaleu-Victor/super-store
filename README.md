@@ -1,179 +1,84 @@
 ## 🌐 Acesse o projeto
 
-🔗 **Super Store — Acessar aplicação https://super-store-sandy.vercel.app/**
+* 🔗 **Loja Online (CloudFront HTTPS):** https://d321eewnd78ty7.cloudfront.net
+* 🔗 **API Back-end (API Gateway HTTP):** https://miqoysq99k.execute-api.us-east-2.amazonaws.com
 
-A aplicação está hospedada na **Vercel** e pode ser acessada diretamente pelo link acima.
+A aplicação está hospedada na **AWS** utilizando **Amazon S3 + Amazon CloudFront** para entrega global via HTTPS e back-end **100% Serverless orientado a eventos**.
+
+---
 
 # 🛍️ Super Store ⚡
 
-Uma aplicação de e-commerce desenvolvida como desafio do **Bootcamp AWS AI FDE for Commerce**.
+Uma aplicação de e-commerce headless serverless desenvolvida como desafio do **Bootcamp AWS AI FDE for Commerce**.
 
-O projeto foi construído utilizando **JavaScript, React, Vite e CSS**, aplicando o conceito de **Headless Commerce**, com a separação entre a camada de dados do catálogo e a camada responsável pela interface e experiência de compra.
-
-A aplicação simula uma loja virtual completa, permitindo pesquisar produtos, filtrar categorias, adicionar itens ao carrinho, realizar um checkout e gerar um payload JSON estruturado representando o pedido.
+O projeto foi construído com **React + Vite** no front-end e provisionado na AWS com **AWS CDK (TypeScript)**, aplicando o conceito de **Headless Commerce** com separação completa entre interface, API REST/HTTP, processamento síncrono e fluxo assíncrono orientado a eventos.
 
 ## 🎯 Sobre o projeto
 
-A **Super Store** foi desenvolvida com o objetivo de aplicar na prática conceitos de desenvolvimento para e-commerce, com foco na arquitetura **Headless Commerce**.
+A **Super Store** aplica na prática uma arquitetura cloud moderna e desacoplada para e-commerce:
 
-No projeto, o catálogo de produtos é desacoplado da interface. Os produtos ficam armazenados em um arquivo `products.json` e são carregados pela aplicação React através de uma requisição assíncrona utilizando `fetch`.
+* **Camada de Apresentação & CDN:** O front-end React é armazenado no **Amazon S3** e distribuído globalmente com cache na borda e HTTPS pelo **Amazon CloudFront**.
+* **Catálogo Dinâmico:** Os produtos são consultados em tempo real no **Amazon DynamoDB** (`ProductsTable`) por meio do **Amazon API Gateway** e da função **AWS Lambda** (`getProducts`).
+* **Checkout Orientado a Eventos:** Ao finalizar um pedido, a API aciona a Lambda `createOrder`, que registra o pedido com status `PENDENTE` na tabela `OrdersTable` e publica o evento `PedidoCriado` no **Amazon EventBridge**. De forma assíncrona, uma regra dispara a Lambda `processOrder` para processar e confirmar o pedido (`PROCESSADO_E_CONFIRMADO`).
 
-Dessa forma, a camada de apresentação não mantém os dados dos produtos diretamente em seus componentes, permitindo uma separação entre **conteúdo/dados** e **interface**.
+## 🏗️ Arquitetura da Solução
 
-## 🧠 Headless Commerce
+![Diagrama de Arquitetura](docs/arquitetura.png)
 
-O projeto utiliza o conceito de **Headless Commerce** ao separar o catálogo de produtos da camada de apresentação.
+### Separação de Fluxos (Síncrono vs. Assíncrono)
 
-```text
-             Catálogo
-          products.json
-                │
-                │ fetch()
-                ▼
-        ┌─────────────────┐
-        │      React      │
-        │   Interface UI  │
-        └─────────────────┘
-                │
-        ┌───────┼────────┐
-        ▼       ▼        ▼
-     Busca   Carrinho  Checkout
-                         │
-                         ▼
-                  Payload JSON
-```
-
-O `products.json` funciona como fonte dos dados do catálogo, enquanto o React fica responsável por consumir esses dados e construir toda a experiência de compra.
-
-Os produtos possuem informações como **nome, categoria, preço, descrição e imagem**, mantendo esses dados separados da lógica da interface.
-
-No código, essa separação pode ser observada no carregamento assíncrono do catálogo através de `fetch('/products.json')`.
-
-> **Observação:** neste desafio, o Headless Commerce foi implementado de forma simplificada utilizando um arquivo JSON como fonte do catálogo. Em uma aplicação real, essa mesma arquitetura poderia consumir uma API ou um serviço de backend.
+| Fluxo | Caminho na Arquitetura | Responsabilidade |
+| :--- | :--- | :--- |
+| **Entrega Estática (CDN)** | `Cliente` → `CloudFront` → `S3` | Entrega global da SPA React/Vite sobre HTTPS com cache e invalidação sob demanda. |
+| **Síncrono (Catálogo)** | `Cliente` → `API Gateway` → `getProducts` → `DynamoDB (ProductsTable)` | Consulta imediata dos produtos disponíveis na vitrine (`GET /products`). |
+| **Síncrono (Checkout)** | `Cliente` → `API Gateway` → `createOrder` → `DynamoDB (OrdersTable)` + `EventBridge` | Valida o carrinho, grava o pedido como `PENDENTE` e emite o evento `PedidoCriado` (`POST /orders`). |
+| **Assíncrono (Processamento)** | `EventBridge (SuperStoreOrderBus)` ⇢ `processOrder` ⇢ `DynamoDB (OrdersTable)` | Consome o evento em segundo plano e atualiza o status final para `PROCESSADO_E_CONFIRMADO`. |
 
 ## ✨ Funcionalidades
 
 * 🔎 Busca de produtos por nome e descrição
 * 🏷️ Filtro por categoria
-* 🛒 Carrinho de compras interativo
-* ➕ Controle de quantidade dos produtos
-* 🗑️ Remoção de produtos
+* 🛒 Carrinho de compras interativo com persistência
+* ➕ Controle de quantidade e remoção de itens
 * 💰 Cálculo automático do valor total
-* 📦 Fluxo de checkout
-* 👤 Formulário de dados do cliente
-* 💳 Seleção de forma de pagamento fictícia
-* 🧾 Geração de payload JSON do pedido
-* 🎉 Tela de confirmação
+* 📦 Fluxo completo de checkout integrado à API na AWS
+* ⚡ Processamento assíncrono de pedidos via EventBridge
+* 🧾 Retorno e visualização do payload do pedido registrado
 * 📱 Interface responsiva
-* ✨ Animações e efeitos visuais
 * 📺 Página `/como-fiz` com documentação e apresentação técnica
 
 ## 🎥 Página `/como-fiz`
 
-Além da loja virtual, o projeto possui uma página dedicada chamada **`/como-fiz`**.
+Além da loja virtual, o projeto possui uma página dedicada chamada **`/como-fiz`**, criada para apresentar o desenvolvimento e as decisões técnicas tomadas durante o desafio:
 
-Essa página foi criada especialmente para apresentar o desenvolvimento do projeto e explicar as decisões técnicas tomadas durante o desafio.
-
-### O que você encontrará na página:
-
-* 🎬 **Vídeo de apresentação feito por mim**
-* 🧠 Explicação do funcionamento do código
-* 🏗️ Explicação da arquitetura utilizada
-* 🛒 Demonstração do funcionamento do e-commerce
-* 📦 Explicação do fluxo de checkout
-* 🧾 Explicação da geração do JSON do pedido
-* ☁️ Discussão dos conceitos relacionados ao desafio
-* ❓ **Respostas às perguntas propostas no desafio**
-
-Ou seja, além de explorar o código, é possível acessar o `/como-fiz` para assistir à minha apresentação completa, na qual explico **como o projeto foi construído, as decisões tomadas durante o desenvolvimento e as respostas para as questões apresentadas no desafio**.
+* 🎬 **Vídeo de apresentação**
+* 🧠 Explicação do funcionamento do código e da arquitetura
+* 🛒 Demonstração do fluxo completo de compra e checkout
+* ☁️ Discussão dos conceitos de nuvem e respostas às questões do desafio
 
 ## 🧩 Tecnologias utilizadas
 
-* **JavaScript**
-* **React**
-* **Vite**
-* **CSS3**
+* **Front-end:** JavaScript, React, Vite, CSS3
+* **CDN & Hospedagem:** Amazon CloudFront + Amazon S3 (Static Website Hosting)
+* **API & Compute:** Amazon API Gateway (HTTP API) + AWS Lambda (Node.js 24)
+* **Mensageria / Eventos:** Amazon EventBridge (`SuperStoreOrderBus`)
+* **Banco de Dados:** Amazon DynamoDB (`ProductsTable` e `OrdersTable` On-Demand)
+* **Infraestrutura como Código (IaC):** AWS CDK (TypeScript)
 
 ## 🛒 Fluxo de compra
 
-O usuário pode:
+1. Navegar pelo catálogo carregado via `GET /products`.
+2. Pesquisar produtos ou filtrar por categoria.
+3. Adicionar itens ao carrinho e ajustar quantidades.
+4. Avançar para o checkout e preencher os dados de entrega e pagamento.
+5. Finalizar o pedido (`POST /orders`), gravando no DynamoDB e disparando o processamento assíncrono no EventBridge.
 
-1. Navegar pelo catálogo.
-2. Pesquisar produtos.
-3. Filtrar por categoria.
-4. Adicionar produtos ao carrinho.
-5. Alterar a quantidade dos itens.
-6. Remover produtos.
-7. Avançar para o checkout.
-8. Informar os dados de entrega.
-9. Escolher uma forma de pagamento fictícia.
-10. Finalizar o pedido.
-11. Visualizar o payload JSON gerado.
+## 🚀 Como executar e implantar
 
-Ao finalizar o checkout, a aplicação cria um objeto estruturado contendo os dados do cliente, itens do pedido, quantidades, preços, forma de pagamento, valor total e data do pedido.
-
-## 📊 Performance
-
-Também foi realizada uma análise utilizando **Lighthouse**, avaliando aspectos relacionados à performance, boas práticas e acessibilidade.
-
-Os resultados e a explicação técnica fazem parte da apresentação disponível na página `/como-fiz`.
-
-## 🚀 Como executar
-
-### 1. Clone o repositório
+### 1. Executar o Front-end localmente
 
 ```bash
 git clone https://github.com/Kaleu-Victor/super-store.git
-```
-
-### 2. Entre na pasta
-
-```bash
 cd super-store
-```
-
-### 3. Instale as dependências
-
-```bash
 npm install
-```
-
-### 4. Execute o projeto
-
-```bash
 npm run dev
-```
-
-O Vite fornecerá no terminal o endereço local para acessar a aplicação.
-
-## 📌 Possíveis evoluções
-
-Por ser um projeto desenvolvido como desafio, algumas funcionalidades poderiam ser evoluídas em uma aplicação real:
-
-* Integração com uma API/backend
-* Banco de dados
-* Persistência do carrinho
-* Autenticação de usuários
-* Gerenciamento de estoque
-* Integração com gateway de pagamento
-* Painel administrativo
-* Testes automatizados
-* Integração com serviços AWS
-
----
-
-<div align="center">
-
-### Autor
-
-<img src="https://github.com/Kaleu-Victor.png" width="100" style="border-radius: 50%;">
-
- Kaléu Victor
-
-Desenvolvido como parte do Bootcamp AWS AI FDE for Commerce
-
-<hr>
-
-⭐ Desenvolvido com React, Vite, JavaScript e CSS, aplicando conceitos de **Headless Commerce** para construir uma experiência de e-commerce moderna.
-
-</div>
