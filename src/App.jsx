@@ -161,6 +161,26 @@ function App() {
               <span className="video-tip">Nota: Apresentação técnica detalhada do projeto e auditoria Lighthouse.</span>
             </div>
 
+            {/* Arquitetura Serverless na AWS */}
+            <div className="video-section" style={{ marginTop: '2rem' }}>
+              <h3>Arquitetura Serverless na AWS (Desafio 1)</h3>
+              <p style={{ marginBottom: '1rem', opacity: 0.9 }}>
+                Entrega global via <strong>Amazon CloudFront + S3</strong> integrada ao back-end orientado a eventos com{' '}
+                <strong>API Gateway, AWS Lambda, EventBridge e DynamoDB</strong>.
+              </p>
+              <img
+                src="/arquitetura.png"
+                alt="Diagrama de Arquitetura Serverless na AWS - SuperStore"
+                style={{
+                  width: '100%',
+                  borderRadius: '12px',
+                  backgroundColor: '#ffffff',
+                  padding: '16px',
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)'
+                }}
+              />
+            </div>
+
             {/* Resumo Geral do que foi feito */}
             <div className="summary-section">
               <h3>Resumo Geral do Desenvolvimento</h3>
