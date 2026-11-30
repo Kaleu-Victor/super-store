@@ -1,7 +1,6 @@
 ## 🌐 Acesse o projeto
 
 * 🔗 **Loja Online (CloudFront HTTPS):** https://d321eewnd78ty7.cloudfront.net
-* 🔗 **API Back-end (API Gateway HTTP):** https://miqoysq99k.execute-api.us-east-2.amazonaws.com
 
 A aplicação está hospedada na **AWS** utilizando **Amazon S3 + Amazon CloudFront** para entrega global via HTTPS e back-end **100% Serverless orientado a eventos**.
 
