@@ -142,134 +142,166 @@ function App() {
         </div>
       </header>
 
-      {/* Arquitetura Serverless na AWS */}
-      <div
-        className="video-section"
-        style={{
-          maxWidth: '1080px',
-          width: '100%',
-          margin: '0 auto 2rem auto'
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '0.75rem' }}>
-          <h3 style={{ margin: 0 }}>Arquitetura Serverless na AWS (Desafio 1)</h3>
-          <button
-            type="button"
-            onClick={() => setIsDiagramZoomed(true)}
-            style={{
-              background: '#0f172a',
-              color: '#38bdf8',
-              border: '1px solid #38bdf8',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              fontWeight: 600,
-              fontSize: '0.9rem'
-            }}
-          >
-            🔍 Ampliar diagrama
-          </button>
-        </div>
-
-        <p style={{ marginBottom: '1rem', opacity: 0.9 }}>
-          Entrega global via <strong>Amazon CloudFront + S3</strong> integrada ao back-end orientado a eventos com{' '}
-          <strong>API Gateway, AWS Lambda, EventBridge e DynamoDB</strong>. <em>(Clique na imagem para dar zoom)</em>
-        </p>
-
-        <div
-          onClick={() => setIsDiagramZoomed(true)}
-          title="Clique para ampliar o diagrama"
-          style={{
-            cursor: 'zoom-in',
-            backgroundColor: '#ffffff',
-            borderRadius: '12px',
-            padding: '16px',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.25)',
-            overflowX: 'auto'
-          }}
-        >
-          <img
-            src="/arquitetura.png"
-            alt="Diagrama de Arquitetura Serverless na AWS - SuperStore"
-            style={{
-              width: '100%',
-              minWidth: '720px',
-              display: 'block'
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Modal Lightbox de Zoom */}
-      {isDiagramZoomed && (
-        <div
-          onClick={() => setIsDiagramZoomed(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.9)',
-            zIndex: 9999,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px',
-            cursor: 'zoom-out'
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              backgroundColor: '#ffffff',
-              borderRadius: '12px',
-              padding: '20px',
-              maxWidth: '96vw',
-              maxHeight: '90vh',
-              overflow: 'auto',
-              position: 'relative',
-              cursor: 'default',
-              boxShadow: '0 20px 50px rgba(0,0,0,0.5)'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <strong style={{ color: '#0f172a', fontSize: '1.05rem' }}>
-                Arquitetura Serverless AWS — SuperStore (Role para navegar nos detalhes)
-              </strong>
-              <button
-                type="button"
-                onClick={() => setIsDiagramZoomed(false)}
-                style={{
-                  background: '#ef4444',
-                  color: '#ffffff',
-                  border: 'none',
-                  borderRadius: '6px',
-                  padding: '6px 12px',
-                  cursor: 'pointer',
-                  fontWeight: 600
-                }}
-              >
-                ✕ Fechar
-              </button>
-            </div>
-            <img
-              src="/arquitetura.png"
-              alt="Diagrama de Arquitetura Ampliado"
-              style={{
-                width: '1500px',
-                maxWidth: 'none',
-                height: 'auto',
-                display: 'block'
-              }}
-            />
-          </div>
-        </div>
-      )}
-
       {currentView === 'como-fiz' ? (
         <div className="como-fiz-container">
           <div className="como-fiz-content">
             <h1>Página /como-fiz & Documentação do Projeto</h1>
             <p className="subtitle">Demonstração técnica e arquitetural da Super Store ⚡</p>
+
+            {/* Arquitetura Serverless na AWS */}
+            <div
+              className="video-section"
+              style={{
+                maxWidth: '1080px',
+                width: '100%',
+                margin: '0 auto 2rem auto'
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                  marginBottom: '0.75rem'
+                }}
+              >
+                <h3 style={{ margin: 0 }}>Arquitetura Serverless na AWS (Desafio 1)</h3>
+                <button
+                  type="button"
+                  onClick={() => setIsDiagramZoomed(true)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    background: 'rgba(15, 23, 42, 0.06)',
+                    color: '#0f172a',
+                    border: '1px solid rgba(15, 23, 42, 0.14)',
+                    backdropFilter: 'blur(8px)',
+                    padding: '7px 14px',
+                    borderRadius: '999px',
+                    cursor: 'pointer',
+                    fontWeight: 500,
+                    fontSize: '0.85rem',
+                    transition: 'all 0.2s ease'
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    <line x1="11" y1="8" x2="11" y2="14" />
+                    <line x1="8" y1="11" x2="14" y2="11" />
+                  </svg>
+                  Ampliar diagrama
+                </button>
+              </div>
+
+              <p style={{ marginBottom: '1rem', opacity: 0.9 }}>
+                Entrega global via <strong>Amazon CloudFront + S3</strong> integrada ao back-end orientado a eventos com{' '}
+                <strong>API Gateway, AWS Lambda, EventBridge e DynamoDB</strong>. <em>(Clique na imagem para dar zoom)</em>
+              </p>
+
+              <div
+                onClick={() => setIsDiagramZoomed(true)}
+                title="Clique para ampliar o diagrama"
+                style={{
+                  cursor: 'zoom-in',
+                  backgroundColor: '#ffffff',
+                  borderRadius: '12px',
+                  padding: '16px',
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
+                  border: '1px solid rgba(15, 23, 42, 0.08)',
+                  overflowX: 'auto'
+                }}
+              >
+                <img
+                  src="/arquitetura.png"
+                  alt="Diagrama de Arquitetura Serverless na AWS - SuperStore"
+                  style={{
+                    width: '100%',
+                    minWidth: '720px',
+                    display: 'block'
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Modal Lightbox de Zoom */}
+            {isDiagramZoomed && (
+              <div
+                onClick={() => setIsDiagramZoomed(false)}
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                  backdropFilter: 'blur(6px)',
+                  zIndex: 9999,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '24px',
+                  cursor: 'zoom-out'
+                }}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    backgroundColor: '#ffffff',
+                    borderRadius: '14px',
+                    padding: '20px',
+                    maxWidth: '96vw',
+                    maxHeight: '90vh',
+                    overflow: 'auto',
+                    position: 'relative',
+                    cursor: 'default',
+                    boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)'
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '14px',
+                      paddingBottom: '10px',
+                      borderBottom: '1px solid #e2e8f0'
+                    }}
+                  >
+                    <span style={{ color: '#0f172a', fontWeight: 600, fontSize: '0.95rem' }}>
+                      Arquitetura Serverless AWS — SuperStore (Role horizontalmente para inspecionar)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsDiagramZoomed(false)}
+                      style={{
+                        background: 'rgba(15, 23, 42, 0.07)',
+                        color: '#0f172a',
+                        border: 'none',
+                        borderRadius: '999px',
+                        padding: '6px 14px',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                        fontSize: '0.85rem'
+                      }}
+                    >
+                      ✕ Fechar
+                    </button>
+                  </div>
+                  <img
+                    src="/arquitetura.png"
+                    alt="Diagrama de Arquitetura Ampliado"
+                    style={{
+                      width: '1500px',
+                      maxWidth: 'none',
+                      height: 'auto',
+                      display: 'block'
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="video-section">
               <h3>Vídeo de Apresentação</h3>
