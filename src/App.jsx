@@ -13,14 +13,19 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [currentView, setCurrentView] = useState('store');
 
+  const API_URL = 'https://miqoysq99k.execute-api.us-east-2.amazonaws.com';
+
   useEffect(() => {
-    fetch('/products.json')
+    fetch(`${API_URL}/products`)
       .then((res) => res.json())
       .then((data) => {
         setProducts(data);
         setLoading(false);
       })
-      .catch((err) => console.error('Erro ao carregar produtos:', err));
+      .catch((err) => {
+        console.error('Erro ao carregar produtos:', err);
+        setLoading(false);
+      });
   }, []);
 
   // carrinho
@@ -58,15 +63,15 @@ function App() {
   // busca e categorias
   const filteredProducts = products.filter((product) => {
     const matchesSearch = product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          product.description.toLowerCase().includes(searchTerm.toLowerCase());
+      product.description.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = selectedCategory === 'Todos' || product.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
 
   const categories = ['Todos', 'Eletrônicos', 'Calçados', 'Acessórios', 'Casa'];
 
-  // geração do json
-  const handleCheckoutSubmit = (e) => {
+  // geração do json e envio para a API AWS
+  const handleCheckoutSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name || !formData.address) {
       alert('Por favor, preencha todos os campos.');
@@ -91,84 +96,96 @@ function App() {
       dataPedido: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
     };
 
-    setLastOrderJson(orderPayload);
-    console.log("=== JSON DO PEDIDO GERADO COM SUCESSO ===");
-    console.log(JSON.stringify(orderPayload, null, 2));
+    try {
+      const response = await fetch(`${API_URL}/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(orderPayload),
+      });
+      const savedOrder = await response.json();
 
-    setCheckoutStep('success');
-    setCart([]);
+      setLastOrderJson(savedOrder);
+      console.log("=== PEDIDO SALVO NO DYNAMODB E ENVIADO AO EVENTBRIDGE ===");
+      console.log(JSON.stringify(savedOrder, null, 2));
+
+      setCheckoutStep('success');
+      setCart([]);
+    } catch (err) {
+      console.error('Erro ao enviar pedido:', err);
+      alert('Erro ao registrar pedido na API.');
+    }
   };
 
   return (
     <div className="app-container">
-    {/* Navbar */}
-    <header className="navbar">
-      <div className="navbar-container">
-        <div className="brand">
-          <h2>Super Store ⚡</h2>
-        </div>
-        <div className="navbar-actions">
-          <button 
-            className={`nav-doc-btn ${currentView === 'como-fiz' ? 'active' : ''}`} 
-            onClick={() => setCurrentView(currentView === 'store' ? 'como-fiz' : 'store')}
-          >
-            {currentView === 'store' ? '🎬 /como-fiz' : '🛍️ Voltar à Loja'}
-          </button>
-
-          {currentView === 'store' && (
-            <button className="cart-btn" onClick={() => setIsCartOpen(true)}>
-              🛒 Carrinho <span className="badge">{cart.reduce((acc, item) => acc + item.quantity, 0)}</span>
+      {/* Navbar */}
+      <header className="navbar">
+        <div className="navbar-container">
+          <div className="brand">
+            <h2>Super Store ⚡</h2>
+          </div>
+          <div className="navbar-actions">
+            <button
+              className={`nav-doc-btn ${currentView === 'como-fiz' ? 'active' : ''}`}
+              onClick={() => setCurrentView(currentView === 'store' ? 'como-fiz' : 'store')}
+            >
+              {currentView === 'store' ? '🎬 /como-fiz' : '🛍️ Voltar à Loja'}
             </button>
-          )}
+
+            {currentView === 'store' && (
+              <button className="cart-btn" onClick={() => setIsCartOpen(true)}>
+                🛒 Carrinho <span className="badge">{cart.reduce((acc, item) => acc + item.quantity, 0)}</span>
+              </button>
+            )}
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
 
-    {currentView === 'como-fiz' ? (
-      <div className="como-fiz-container">
-        <div className="como-fiz-content">
-          <h1>Página /como-fiz & Documentação do Projeto</h1>
-          <p className="subtitle">Demonstração técnica e arquitetural da Super Store ⚡</p>
+      {currentView === 'como-fiz' ? (
+        <div className="como-fiz-container">
+          <div className="como-fiz-content">
+            <h1>Página /como-fiz & Documentação do Projeto</h1>
+            <p className="subtitle">Demonstração técnica e arquitetural da Super Store ⚡</p>
 
-          <div className="video-section">
-            <h3>Vídeo de Apresentação</h3>
-            <div className="video-wrapper">
-              <iframe
-                className="self-hosted-video"
-                src="https://www.youtube.com/embed/RSrTfDwu_zE"
-                title="Como fiz minha loja"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              ></iframe>
+            <div className="video-section">
+              <h3>Vídeo de Apresentação</h3>
+              <div className="video-wrapper">
+                <iframe
+                  className="self-hosted-video"
+                  src="https://www.youtube.com/embed/RSrTfDwu_zE"
+                  title="Como fiz minha loja"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                ></iframe>
+              </div>
+              <span className="video-tip">Nota: Apresentação técnica detalhada do projeto e auditoria Lighthouse.</span>
             </div>
-            <span className="video-tip">Nota: Apresentação técnica detalhada do projeto e auditoria Lighthouse.</span>
-          </div>
 
-          {/* Resumo Geral do que foi feito */}
-          <div className="summary-section">
-            <h3>Resumo Geral do Desenvolvimento</h3>
-            <ul>
-              <li><strong>Arquitetura Headless Commerce:</strong> O catálogo de produtos foi completamente desacoplado da interface através de um arquivo estático `products.json`, consumido via requisições assíncronas (`fetch` e `useEffect`).</li>
-              <li><strong>Stack Tecnológica:</strong> Construído em React utilizando Vite para empacotamento rápido, complementado por estilização em CSS puro focada em design responsivo e efeitos modernos (Glassmorphism).</li>
-              <li><strong>Gestão de Estado Complexa:</strong> Implementação de carrinho de compras interativo com controle dinâmico de quantidades, exclusão de itens, persistência de estados e cálculo automático de subtotais e totais.</li>
-              <li><strong>Checkout Dinâmico e Geração de Payload JSON:</strong> O fluxo final valida os dados do cliente, monta um objeto JSON estruturado com os dados do pedido, itens, forma de pagamento e data/hora atualizada, simulando uma API real no console.</li>
-              <li><strong>Performance e Otimização:</strong> Análise de desempenho executada via Lighthouse, validando métricas de carregamento, boas práticas e pontos de melhoria em acessibilidade.</li>
-            </ul>
-          </div>
+            {/* Resumo Geral do que foi feito */}
+            <div className="summary-section">
+              <h3>Resumo Geral do Desenvolvimento</h3>
+              <ul>
+                <li><strong>Arquitetura Headless Commerce:</strong> O catálogo de produtos foi completamente desacoplado da interface através de um arquivo estático `products.json`, consumido via requisições assíncronas (`fetch` e `useEffect`).</li>
+                <li><strong>Stack Tecnológica:</strong> Construído em React utilizando Vite para empacotamento rápido, complementado por estilização em CSS puro focada em design responsivo e efeitos modernos (Glassmorphism).</li>
+                <li><strong>Gestão de Estado Complexa:</strong> Implementação de carrinho de compras interativo com controle dinâmico de quantidades, exclusão de itens, persistência de estados e cálculo automático de subtotais e totais.</li>
+                <li><strong>Checkout Dinâmico e Geração de Payload JSON:</strong> O fluxo final valida os dados do cliente, monta um objeto JSON estruturado com os dados do pedido, itens, forma de pagamento e data/hora atualizada, simulando uma API real no console.</li>
+                <li><strong>Performance e Otimização:</strong> Análise de desempenho executada via Lighthouse, validando métricas de carregamento, boas práticas e pontos de melhoria em acessibilidade.</li>
+              </ul>
+            </div>
 
-          <button className="primary-action-btn back-store-btn" onClick={() => setCurrentView('store')}>
-            Voltar para a Loja Virtual
-          </button>
+            <button className="primary-action-btn back-store-btn" onClick={() => setCurrentView('store')}>
+              Voltar para a Loja Virtual
+            </button>
+          </div>
         </div>
-      </div>
-    ) : (
+      ) : (
         <>
           {/* Hero Section */}
           <section className="hero">
             <div className="hero-content">
               <h1>Os Melhores Produtos em um Só Lugar</h1>
               <p>Sua loja online com variedade, rapidez e qualidade garantida.</p>
-              
+
               <div className="search-filter-wrapper">
                 <input
                   type="text"
@@ -326,7 +343,7 @@ function App() {
                 <h3>Pedido Concluído!</h3>
                 <p>Obrigado, <strong>{formData.name}</strong>!</p>
                 <p>Seu pedido foi registrado via <strong>{formData.payment}</strong>.</p>
-                
+
                 {lastOrderJson && (
                   <div className="json-preview-box">
                     <span className="json-title">Payload JSON Gerado:</span>
@@ -353,7 +370,7 @@ function App() {
           <div className="inline-block bg-gray-900 border border-gray-700 px-6 py-3 rounded-lg">
           </div>
         </div>
-        
+
         <div className="text-center text-xs text-gray-500 border-t border-gray-900 pt-6">
           <p>&copy; 2026 Super Store - Desenvolvido por Kaléu para o Bootcamp de E-commerce.</p>
         </div>
