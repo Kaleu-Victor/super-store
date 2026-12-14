@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import arquiteturaImg from './assets/arquitetura.png';
 import './App.css';
 
 const formatBRL = (value) =>
@@ -433,7 +434,7 @@ function App() {
               title="Clique para ampliar o diagrama"
             >
               <img
-                src="/arquitetura.png"
+                src={arquiteturaImg}
                 alt="Diagrama de Arquitetura Serverless na AWS - Super Store"
               />
             </div>
@@ -461,7 +462,7 @@ function App() {
                   </button>
                 </div>
                 <img
-                  src="/arquitetura.png"
+                  src={arquiteturaImg}
                   alt="Diagrama de Arquitetura Ampliado"
                   className="lightbox-img"
                 />
