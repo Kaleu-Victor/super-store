@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import arquiteturaImg from './assets/arquitetura.png';
+import { buildCatalogJsonLd, serializeJsonLd } from './geoSchema';
 import './App.css';
 
 const formatBRL = (value) =>
@@ -50,6 +51,29 @@ function App() {
         setLoading(false);
       });
   }, []);
+
+  // Sincronização leve do JSON-LD e navegação direta por âncora (#produto-{id})
+  useEffect(() => {
+    if (!Array.isArray(products) || products.length === 0) return;
+
+    const jsonLdPayload = serializeJsonLd(buildCatalogJsonLd(products));
+    let scriptEl = document.getElementById('geo-catalog-jsonld');
+    if (!scriptEl) {
+      scriptEl = document.createElement('script');
+      scriptEl.id = 'geo-catalog-jsonld';
+      scriptEl.type = 'application/ld+json';
+      document.head.appendChild(scriptEl);
+    }
+    scriptEl.textContent = jsonLdPayload;
+
+    if (window.location.hash && window.location.hash.startsWith('#produto-')) {
+      const targetId = window.location.hash.slice(1);
+      requestAnimationFrame(() => {
+        const el = document.getElementById(targetId);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+  }, [products]);
 
   // Header scroll shadow
   useEffect(() => {
@@ -793,6 +817,7 @@ function App() {
                       return (
                         <article
                           key={product.id}
+                          id={`produto-${product.id}`}
                           className="product-card"
                           style={{ animationDelay: `${Math.min(idx * 55, 330)}ms` }}
                         >
