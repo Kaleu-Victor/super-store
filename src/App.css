@@ -1832,6 +1832,113 @@
   animation: cartPop 450ms var(--ease-out-expo);
 }
 
+.success-badge.is-pending {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.status-spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(180, 83, 9, 0.22);
+  border-top-color: #b45309;
+  animation: spin 750ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.order-status-card {
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.95rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-stone);
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.order-status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.82rem;
+  color: var(--ink-700);
+}
+
+.order-id-code {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-950);
+  word-break: break-all;
+  text-align: right;
+}
+
+.order-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.22rem 0.65rem;
+  border-radius: var(--radius-full);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.order-status-pill.pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.order-status-pill.confirmed {
+  background: var(--accent-emerald-bg);
+  color: var(--accent-emerald);
+}
+
+.status-dot-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d97706;
+  animation: pulseDot 1.2s ease-in-out infinite;
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+
+.order-poll-hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem !important;
+  color: var(--ink-500) !important;
+}
+
+.order-retry-btn {
+  margin-top: 0.25rem;
+  align-self: flex-start;
+  background: var(--surface-white);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-950);
+  border-radius: var(--radius-full);
+  padding: 0.35rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.order-retry-btn:hover {
+  border-color: var(--ink-950);
+}
+
 .success-body h3 {
   font-size: 1.38rem;
   font-weight: 800;

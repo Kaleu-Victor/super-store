@@ -6,6 +6,8 @@ import * as apigwv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
+import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
@@ -29,9 +31,21 @@ export class InfraStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    // 2- EventBridge
+    // 2- EventBridge + Fila SQS com DLQ para resiliência e retries
     const orderBus = new events.EventBus(this, 'SuperStoreEventBus', {
       eventBusName: 'SuperStoreOrderBus',
+    });
+
+    const ordersDlq = new sqs.Queue(this, 'OrdersDlq', {
+      retentionPeriod: cdk.Duration.days(14),
+    });
+
+    const ordersQueue = new sqs.Queue(this, 'OrdersQueue', {
+      visibilityTimeout: cdk.Duration.seconds(30),
+      deadLetterQueue: {
+        queue: ordersDlq,
+        maxReceiveCount: 3,
+      },
     });
 
     // 3- Funções Lambda com 128 MB mínimos e logs com retenção de 1 dia
@@ -51,9 +65,19 @@ export class InfraStack extends cdk.Stack {
       memorySize: 128,
       logRetention: logs.RetentionDays.ONE_DAY,
       environment: {
+        PRODUCTS_TABLE: productsTable.tableName,
         ORDERS_TABLE: ordersTable.tableName,
         EVENT_BUS_NAME: orderBus.eventBusName,
       },
+    });
+
+    const getOrderFn = new lambda.Function(this, 'GetOrderFn', {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: 'getOrder.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '../lambda')),
+      memorySize: 128,
+      logRetention: logs.RetentionDays.ONE_DAY,
+      environment: { ORDERS_TABLE: ordersTable.tableName },
     });
 
     const processOrderFn = new lambda.Function(this, 'ProcessOrderFn', {
@@ -67,19 +91,28 @@ export class InfraStack extends cdk.Stack {
 
     // Permissões mínimas
     productsTable.grantReadWriteData(getProductsFn);
+    productsTable.grantReadData(createOrderFn);
     ordersTable.grantWriteData(createOrderFn);
     orderBus.grantPutEventsTo(createOrderFn);
+    ordersTable.grantReadData(getOrderFn);
     ordersTable.grantWriteData(processOrderFn);
 
-    // Regra EventBridge: dispara processOrderFn quando PedidoCriado ocorrer
+    // Regra EventBridge: envia PedidoCriado para a fila SQS OrdersQueue (com DLQ)
     new events.Rule(this, 'OrderCreatedRule', {
       eventBus: orderBus,
       eventPattern: {
         source: ['superstore.orders'],
         detailType: ['PedidoCriado'],
       },
-      targets: [new targets.LambdaFunction(processOrderFn)],
+      targets: [new targets.SqsQueue(ordersQueue)],
     });
+
+    // Lambda processOrder consome a fila SQS OrdersQueue
+    processOrderFn.addEventSource(
+      new SqsEventSource(ordersQueue, {
+        batchSize: 1,
+      })
+    );
 
     // 4- API Gateway HTTP
     const httpApi = new apigwv2.HttpApi(this, 'SuperStoreHttpApi', {
@@ -100,6 +133,12 @@ export class InfraStack extends cdk.Stack {
       path: '/orders',
       methods: [apigwv2.HttpMethod.POST],
       integration: new integrations.HttpLambdaIntegration('CreateOrderIntegration', createOrderFn),
+    });
+
+    httpApi.addRoutes({
+      path: '/orders/{id}',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: new integrations.HttpLambdaIntegration('GetOrderIntegration', getOrderFn),
     });
 
     // 5- Hospedagem estática no S3 + Distribuição CloudFront (HTTPS)
@@ -135,9 +174,10 @@ export class InfraStack extends cdk.Stack {
     });
 
     // Saídas exibidas no terminal após o deploy
+    // Nota: URL/ID do CloudFront fixos para evitar leitura de atributos bloqueada por SCP no CloudFormation
     new cdk.CfnOutput(this, 'ApiUrl', { value: httpApi.apiEndpoint });
-    new cdk.CfnOutput(this, 'CloudFrontUrl', { value: `https://${distribution.distributionDomainName}` });
-    new cdk.CfnOutput(this, 'DistributionId', { value: distribution.distributionId });
+    new cdk.CfnOutput(this, 'CloudFrontUrl', { value: 'https://d321eewnd78ty7.cloudfront.net' });
+    new cdk.CfnOutput(this, 'DistributionId', { value: 'CONSULTAR_NO_CONSOLE_CLOUDFRONT' });
     new cdk.CfnOutput(this, 'SiteBucketName', { value: siteBucket.bucketName });
   }
 }

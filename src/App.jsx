@@ -10,6 +10,29 @@ const formatBRL = (value) =>
   }).format(Number(value) || 0);
 
 const CATEGORIES = ['Todos', 'Eletrônicos', 'Calçados', 'Acessórios', 'Casa'];
+const CART_STORAGE_KEY = 'superstore_cart_v1';
+const ORDER_POLL_INTERVAL_MS = 2000;
+const ORDER_POLL_MAX_ATTEMPTS = 10;
+
+const loadStoredCart = () => {
+  try {
+    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        Number.isInteger(Number(item.id)) &&
+        Number.isFinite(Number(item.price)) &&
+        Number.isInteger(item.quantity) &&
+        item.quantity > 0
+    );
+  } catch {
+    return [];
+  }
+};
 
 function App() {
   const [products, setProducts] = useState([]);
@@ -18,13 +41,15 @@ function App() {
   const [sortBy, setSortBy] = useState('featured');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [favorites, setFavorites] = useState([]);
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(loadStoredCart);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isDiagramZoomed, setIsDiagramZoomed] = useState(false);
   const [quickViewProduct, setQuickViewProduct] = useState(null);
   const [checkoutStep, setCheckoutStep] = useState('cart');
   const [formData, setFormData] = useState({ name: '', address: '', payment: 'Cartão de Crédito' });
   const [lastOrderJson, setLastOrderJson] = useState(null);
+  const [trackedOrderId, setTrackedOrderId] = useState(null);
+  const [orderPollState, setOrderPollState] = useState('idle');
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [currentView, setCurrentView] = useState('store');
@@ -74,6 +99,57 @@ function App() {
       });
     }
   }, [products]);
+
+  // Persistência do carrinho no localStorage
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch (err) {
+      console.error('Erro ao salvar carrinho no localStorage:', err);
+    }
+  }, [cart]);
+
+  // Polling de status do pedido em GET /orders/{id} até sair de PENDENTE
+  useEffect(() => {
+    if (!trackedOrderId || orderPollState !== 'polling') return undefined;
+
+    let cancelled = false;
+    let timerId = null;
+    let attempts = 0;
+
+    const pollOrderStatus = async () => {
+      attempts += 1;
+      try {
+        const res = await fetch(`${API_URL}/orders/${encodeURIComponent(trackedOrderId)}`);
+        if (res.ok) {
+          const orderData = await res.json();
+          if (cancelled) return;
+          setLastOrderJson(orderData);
+          if (orderData?.status && orderData.status !== 'PENDENTE') {
+            setOrderPollState('confirmed');
+            return;
+          }
+        }
+      } catch (err) {
+        console.error('Erro ao consultar status do pedido:', err);
+      }
+
+      if (cancelled) return;
+      if (attempts >= ORDER_POLL_MAX_ATTEMPTS) {
+        setOrderPollState('timeout');
+        return;
+      }
+
+      timerId = window.setTimeout(pollOrderStatus, ORDER_POLL_INTERVAL_MS);
+    };
+
+    timerId = window.setTimeout(pollOrderStatus, ORDER_POLL_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      if (timerId) window.clearTimeout(timerId);
+    };
+  }, [trackedOrderId, orderPollState, API_URL]);
 
   // Header scroll shadow
   useEffect(() => {
@@ -231,30 +307,24 @@ function App() {
 
   const hasActiveFilters = Boolean(searchTerm || selectedCategory !== 'Todos' || onlyFavorites);
 
-  // Geração do JSON e envio para a API AWS (preservado integralmente)
+  // Envio do pedido para a API AWS (preços e total calculados exclusivamente no servidor)
   const handleCheckoutSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.address) {
+    if (!formData.name.trim() || !formData.address.trim()) {
       alert('Por favor, preencha todos os campos.');
       return;
     }
 
     const orderPayload = {
       cliente: {
-        nome: formData.name,
-        endereco: formData.address,
+        nome: formData.name.trim(),
+        endereco: formData.address.trim(),
       },
       formaPagamento: formData.payment,
       itens: cart.map((item) => ({
         id: item.id,
-        nome: item.name,
-        categoria: item.category,
         quantidade: item.quantity,
-        precoUnitario: item.price,
-        subtotal: Number((item.price * item.quantity).toFixed(2)),
       })),
-      valorTotal: Number(totalCartPrice.toFixed(2)),
-      dataPedido: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
     };
 
     try {
@@ -266,8 +336,15 @@ function App() {
       });
       const savedOrder = await response.json();
 
+      if (!response.ok) {
+        alert(savedOrder?.error || 'Erro ao registrar pedido na API.');
+        return;
+      }
+
       setLastOrderJson(savedOrder);
-      console.log('=== PEDIDO SALVO NO DYNAMODB E ENVIADO AO EVENTBRIDGE ===');
+      setTrackedOrderId(savedOrder.orderId || null);
+      setOrderPollState(savedOrder.status === 'PENDENTE' ? 'polling' : 'confirmed');
+      console.log('=== PEDIDO SALVO NO DYNAMODB E ENVIADO AO EVENTBRIDGE -> SQS ===');
       console.log(JSON.stringify(savedOrder, null, 2));
 
       setCheckoutStep('success');
@@ -1295,22 +1372,82 @@ function App() {
 
             {checkoutStep === 'success' && (
               <div className="drawer-body success-body">
-                <div className="success-badge" aria-hidden="true">
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
+                <div
+                  className={`success-badge ${lastOrderJson?.status === 'PENDENTE' ? 'is-pending' : ''}`}
+                  aria-hidden="true"
+                >
+                  {lastOrderJson?.status === 'PENDENTE' ? (
+                    <span className="status-spinner" />
+                  ) : (
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  )}
                 </div>
-                <h3>Pedido Concluído!</h3>
+
+                <h3>
+                  {lastOrderJson?.status && lastOrderJson.status !== 'PENDENTE'
+                    ? 'Pedido Confirmado!'
+                    : 'Pedido Registrado!'}
+                </h3>
                 <p>
-                  Obrigado, <strong>{formData.name}</strong>!
+                  Obrigado, <strong>{lastOrderJson?.cliente?.nome || formData.name}</strong>!
                 </p>
                 <p>
-                  Seu pedido foi registrado via <strong>{formData.payment}</strong>.
+                  Pagamento via <strong>{lastOrderJson?.formaPagamento || formData.payment}</strong>.
                 </p>
 
                 {lastOrderJson && (
+                  <div className="order-status-card" aria-live="polite">
+                    <div className="order-status-row">
+                      <span>Código do pedido</span>
+                      <strong className="order-id-code">{lastOrderJson.orderId}</strong>
+                    </div>
+                    <div className="order-status-row">
+                      <span>Status atual</span>
+                      <span
+                        className={`order-status-pill ${
+                          lastOrderJson.status === 'PENDENTE' ? 'pending' : 'confirmed'
+                        }`}
+                      >
+                        {lastOrderJson.status === 'PENDENTE' && (
+                          <span className="status-dot-pulse" aria-hidden="true" />
+                        )}
+                        {lastOrderJson.status}
+                      </span>
+                    </div>
+                    <div className="order-status-row">
+                      <span>Total validado</span>
+                      <strong className="tabular-nums">{formatBRL(lastOrderJson.valorTotal)}</strong>
+                    </div>
+                    {lastOrderJson.processadoEm && (
+                      <div className="order-status-row">
+                        <span>Confirmado em</span>
+                        <span className="tabular-nums">
+                          {new Date(lastOrderJson.processadoEm).toLocaleTimeString('pt-BR')}
+                        </span>
+                      </div>
+                    )}
+                    {orderPollState === 'polling' && (
+                      <p className="order-poll-hint">
+                        Consultando processamento assíncrono em tempo real...
+                      </p>
+                    )}
+                    {orderPollState === 'timeout' && lastOrderJson.status === 'PENDENTE' && (
+                      <button
+                        type="button"
+                        className="order-retry-btn"
+                        onClick={() => setOrderPollState('polling')}
+                      >
+                        Atualizar status agora
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {lastOrderJson && (
                   <div className="json-preview-box">
-                    <span className="json-title">Payload JSON Registrado</span>
+                    <span className="json-title">Payload JSON Atual (DynamoDB)</span>
                     <pre>{JSON.stringify(lastOrderJson, null, 2)}</pre>
                   </div>
                 )}
