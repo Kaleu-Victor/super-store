@@ -526,7 +526,7 @@ function App() {
 
             <p className="doc-card-desc">
               Entrega global via <strong>Amazon CloudFront + S3</strong> integrada ao back-end orientado a eventos com{' '}
-              <strong>API Gateway, AWS Lambda, EventBridge e DynamoDB</strong>. <em>(Clique na imagem para ampliar)</em>
+              <strong>API Gateway, AWS Lambda, EventBridge, SQS + DLQ e DynamoDB</strong>. <em>(Clique na imagem para ampliar)</em>
             </p>
 
             <div
@@ -588,22 +588,22 @@ function App() {
           </section>
 
           <section className="doc-card">
-            <h3>Resumo Geral do Desenvolvimento</h3>
+            <h3>Resumo Geral do Desenvolvimento &amp; Evoluções do Desafio 1</h3>
             <ul className="summary-list">
               <li>
-                <strong>Arquitetura Headless Commerce:</strong> Catálogo desacoplado da interface e servido via API REST/HTTP (`GET /products`) integrada ao Amazon DynamoDB.
+                <strong>Arquitetura Headless Commerce:</strong> Catálogo servido via API HTTP (<code>GET /products</code>) integrada ao Amazon DynamoDB (<code>ProductsTable</code>), com front-end React + Vite entregue via Amazon S3 + CloudFront.
               </li>
               <li>
-                <strong>Stack Tecnológica:</strong> React + Vite no front-end com CSS moderno responsivo, distribuído globalmente via Amazon S3 + Amazon CloudFront.
+                <strong>Validação Estrita no Servidor (<code>createOrder</code>):</strong> Sem spread de payload do cliente; valida itens e quantidades inteiras maiores que zero, consulta preços autoritativos na <code>ProductsTable</code> (retornando <code>400</code>/<code>404</code> quando inválido), gera <code>orderId</code> com <code>crypto.randomUUID()</code> e força <code>status: &quot;PENDENTE&quot;</code>.
               </li>
               <li>
-                <strong>Gestão de Sacola e Checkout:</strong> Controle dinâmico de quantidades, cálculo automático em Real (BRL) e registro de pedidos via `POST /orders`.
+                <strong>Resiliência com SQS + DLQ e Idempotência (<code>processOrder</code>):</strong> A regra <code>PedidoCriado</code> do EventBridge encaminha eventos para a fila <code>OrdersQueue</code> (com <code>OrdersDlq</code> e <code>maxReceiveCount: 3</code>). A Lambda consome via <code>SqsEventSource</code> e atualiza o DynamoDB com <code>ConditionExpression</code> (<code>attribute_exists(orderId) AND #status = :pendente</code>), tratando duplicatas sem reenvio à DLQ.
               </li>
               <li>
-                <strong>Processamento Assíncrono:</strong> Pedidos registrados pela Lambda `createOrder` disparam eventos no Amazon EventBridge, processados pela Lambda `processOrder`.
+                <strong>Consulta de Pedido, Polling e Persistência:</strong> Nova rota <code>GET /orders/&#123;id&#125;</code> (<code>getOrder</code>) consultada via polling em tempo real após o checkout até a confirmação do pedido, somada à persistência da sacola no <code>localStorage</code>.
               </li>
               <li>
-                <strong>Otimização para GEO &amp; SEO:</strong> Dados estruturados Schema.org em JSON-LD, Open Graph e diretivas explícitas de rastreamento em `robots.txt`.
+                <strong>Testes Automatizados (CDK) e GEO:</strong> Suite de testes em <code>infra/test/</code> com <code>aws-cdk-lib/assertions</code> validando SQS/DLQ, Lambdas, rotas e EventBridge, além de JSON-LD completo (<code>OnlineStore</code> + <code>ItemList</code> dos 9 produtos), fallback <code>&lt;noscript&gt;</code> e <code>robots.txt</code>.
               </li>
             </ul>
           </section>
