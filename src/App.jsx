@@ -13,6 +13,8 @@ const CATEGORIES = ['Todos', 'Eletrônicos', 'Calçados', 'Acessórios', 'Casa']
 const CART_STORAGE_KEY = 'superstore_cart_v1';
 const ORDER_POLL_INTERVAL_MS = 2000;
 const ORDER_POLL_MAX_ATTEMPTS = 10;
+const SEARCH_DEBOUNCE_MS = 400;
+const SEMANTIC_MIN_SCORE = 0.18;
 
 const loadStoredCart = () => {
   try {
@@ -37,6 +39,9 @@ const loadStoredCart = () => {
 function App() {
   const [products, setProducts] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [semanticResults, setSemanticResults] = useState(null);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchMode, setSearchMode] = useState('local');
   const [selectedCategory, setSelectedCategory] = useState('Todos');
   const [sortBy, setSortBy] = useState('featured');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -61,6 +66,8 @@ function App() {
   const [cartBump, setCartBump] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
+  const searchAbortRef = useRef(null);
+  const searchDebounceRef = useRef(null);
 
   const API_URL = 'https://miqoysq99k.execute-api.us-east-2.amazonaws.com';
 
@@ -150,6 +157,85 @@ function App() {
       if (timerId) window.clearTimeout(timerId);
     };
   }, [trackedOrderId, orderPollState, API_URL]);
+
+  // Busca semântica via API Gateway -> Lambda -> Amazon Bedrock (com debounce de 400ms e fallback local)
+  const executeSemanticSearch = async (rawQuery) => {
+    const query = rawQuery.trim();
+    if (!query) {
+      if (searchAbortRef.current) searchAbortRef.current.abort();
+      setSemanticResults(null);
+      setSearchMode('local');
+      setIsSearching(false);
+      return;
+    }
+
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+    }
+
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    setIsSearching(true);
+
+    try {
+      const response = await fetch(`${API_URL}/search?q=${encodeURIComponent(query)}`, {
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      if (!Array.isArray(data)) {
+        throw new Error('Formato inesperado na resposta da busca semântica.');
+      }
+
+      setSemanticResults(data);
+      setSearchMode('semantic');
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      console.warn('Busca semântica indisponível, utilizando filtro local como fallback:', err);
+      setSemanticResults(null);
+      setSearchMode('local');
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsSearching(false);
+      }
+    }
+  };
+
+  const handleSearchChange = (nextValue) => {
+    setSearchTerm(nextValue);
+    if (!nextValue.trim()) {
+      if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
+      if (searchAbortRef.current) searchAbortRef.current.abort();
+      setSemanticResults(null);
+      setSearchMode('local');
+      setIsSearching(false);
+    }
+  };
+
+  useEffect(() => {
+    const query = searchTerm.trim();
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current);
+    }
+
+    if (!query) {
+      return undefined;
+    }
+
+    searchDebounceRef.current = window.setTimeout(() => {
+      executeSemanticSearch(query);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      if (searchDebounceRef.current) {
+        window.clearTimeout(searchDebounceRef.current);
+      }
+    };
+  }, [searchTerm]);
 
   // Header scroll shadow
   useEffect(() => {
@@ -256,25 +342,39 @@ function App() {
   const totalCartItems = cart.reduce((acc, item) => acc + item.quantity, 0);
   const totalCartPrice = cart.reduce((acc, item) => acc + item.price * item.quantity, 0);
 
-  // Busca, categorias, favoritos e ordenação
+  // Busca (semântica com fallback local), categorias, favoritos e ordenação
   const filteredProducts = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
-    const list = products.filter((product) => {
-      const matchesSearch =
-        !query ||
-        product.name.toLowerCase().includes(query) ||
-        product.description.toLowerCase().includes(query) ||
-        product.category.toLowerCase().includes(query);
-      const matchesCategory = selectedCategory === 'Todos' || product.category === selectedCategory;
-      const matchesFavorites = !onlyFavorites || favorites.includes(product.id);
-      return matchesSearch && matchesCategory && matchesFavorites;
-    });
+
+    let list;
+    if (query && searchMode === 'semantic' && Array.isArray(semanticResults)) {
+      const aboveThreshold = semanticResults.filter(
+        (item) => typeof item.score === 'number' && item.score >= SEMANTIC_MIN_SCORE
+      );
+      const rankedBase = aboveThreshold.length > 0 ? aboveThreshold : semanticResults.slice(0, 3);
+      list = rankedBase.filter((product) => {
+        const matchesCategory = selectedCategory === 'Todos' || product.category === selectedCategory;
+        const matchesFavorites = !onlyFavorites || favorites.includes(product.id);
+        return matchesCategory && matchesFavorites;
+      });
+    } else {
+      list = products.filter((product) => {
+        const matchesSearch =
+          !query ||
+          product.name.toLowerCase().includes(query) ||
+          product.description.toLowerCase().includes(query) ||
+          product.category.toLowerCase().includes(query);
+        const matchesCategory = selectedCategory === 'Todos' || product.category === selectedCategory;
+        const matchesFavorites = !onlyFavorites || favorites.includes(product.id);
+        return matchesSearch && matchesCategory && matchesFavorites;
+      });
+    }
 
     if (sortBy === 'price-asc') return [...list].sort((a, b) => a.price - b.price);
     if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price);
     if (sortBy === 'name-asc') return [...list].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     return list;
-  }, [products, searchTerm, selectedCategory, onlyFavorites, favorites, sortBy]);
+  }, [products, semanticResults, searchMode, searchTerm, selectedCategory, onlyFavorites, favorites, sortBy]);
 
   const getCategoryCount = (cat) => {
     if (cat === 'Todos') return products.length;
@@ -299,7 +399,7 @@ function App() {
   };
 
   const resetAllFilters = () => {
-    setSearchTerm('');
+    handleSearchChange('');
     setSelectedCategory('Todos');
     setOnlyFavorites(false);
     setSortBy('featured');
@@ -424,20 +524,33 @@ function App() {
                   type="search"
                   className="header-search-input"
                   aria-label="Buscar produtos na loja"
-                  placeholder="O que você procura?"
+                  placeholder="Busque por ideia ou produto (ex: ouvir música, corrida...)"
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && searchTerm.trim()) {
+                      if (searchDebounceRef.current) {
+                        window.clearTimeout(searchDebounceRef.current);
+                      }
+                      executeSemanticSearch(searchTerm);
+                      jumpToCatalog();
+                    }
+                  }}
                 />
-                {searchTerm && (
+                {isSearching ? (
+                  <span className="header-search-status" role="status" aria-live="polite">
+                    Buscando...
+                  </span>
+                ) : searchTerm ? (
                   <button
                     type="button"
                     className="header-search-clear"
-                    onClick={() => setSearchTerm('')}
+                    onClick={() => handleSearchChange('')}
                     aria-label="Limpar busca"
                   >
                     &times;
                   </button>
-                )}
+                ) : null}
               </div>
             </div>
           ) : (
@@ -846,6 +959,16 @@ function App() {
                 </div>
 
                 <div className="catalog-right-controls">
+                  {isSearching && (
+                    <span className="semantic-status-pill is-loading" role="status" aria-live="polite">
+                      Buscando...
+                    </span>
+                  )}
+                  {!isSearching && searchTerm.trim() && searchMode === 'semantic' && (
+                    <span className="semantic-status-pill">
+                      Busca semântica IA
+                    </span>
+                  )}
                   <span className="results-label tabular-nums">
                     <strong>{filteredProducts.length}</strong>{' '}
                     {filteredProducts.length === 1 ? 'item' : 'itens'}
@@ -906,6 +1029,11 @@ function App() {
 
                             <div className="card-top-badges">
                               <span className="card-cat-tag">{product.category}</span>
+                              {searchMode === 'semantic' && typeof product.score === 'number' && (
+                                <span className="card-score-tag tabular-nums">
+                                  {Math.round(product.score * 100)}% relevância
+                                </span>
+                              )}
                               {qtyInCart > 0 && (
                                 <span className="card-qty-tag tabular-nums">
                                   {qtyInCart} na sacola

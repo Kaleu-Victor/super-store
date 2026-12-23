@@ -8,6 +8,7 @@ import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
@@ -89,6 +90,19 @@ export class InfraStack extends cdk.Stack {
       environment: { ORDERS_TABLE: ordersTable.tableName },
     });
 
+    const searchProductsFn = new lambda.Function(this, 'SearchProductsFn', {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: 'searchProducts.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '../lambda')),
+      memorySize: 256,
+      timeout: cdk.Duration.seconds(15),
+      logRetention: logs.RetentionDays.ONE_DAY,
+      environment: {
+        PRODUCTS_TABLE_NAME: productsTable.tableName,
+        BEDROCK_MODEL_ID: 'amazon.titan-embed-text-v2:0',
+      },
+    });
+
     // Permissões mínimas
     productsTable.grantReadWriteData(getProductsFn);
     productsTable.grantReadData(createOrderFn);
@@ -96,6 +110,13 @@ export class InfraStack extends cdk.Stack {
     orderBus.grantPutEventsTo(createOrderFn);
     ordersTable.grantReadData(getOrderFn);
     ordersTable.grantWriteData(processOrderFn);
+    productsTable.grantReadData(searchProductsFn);
+    searchProductsFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['bedrock:InvokeModel'],
+        resources: ['arn:aws:bedrock:us-east-2::foundation-model/amazon.titan-embed-text-v2:0'],
+      })
+    );
 
     // Regra EventBridge: envia PedidoCriado para a fila SQS OrdersQueue (com DLQ)
     new events.Rule(this, 'OrderCreatedRule', {
@@ -139,6 +160,12 @@ export class InfraStack extends cdk.Stack {
       path: '/orders/{id}',
       methods: [apigwv2.HttpMethod.GET],
       integration: new integrations.HttpLambdaIntegration('GetOrderIntegration', getOrderFn),
+    });
+
+    httpApi.addRoutes({
+      path: '/search',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: new integrations.HttpLambdaIntegration('SearchProductsIntegration', searchProductsFn),
     });
 
     // 5- Hospedagem estática no S3 + Distribuição CloudFront (HTTPS)

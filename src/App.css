@@ -254,6 +254,42 @@
   line-height: 1;
 }
 
+.header-search-status {
+  position: absolute;
+  right: 0.65rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ink-500);
+  pointer-events: none;
+}
+
+.semantic-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.65rem;
+  border-radius: var(--radius-full);
+  background: var(--surface-stone);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-700);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.semantic-status-pill.is-loading {
+  color: var(--accent-terracotta);
+}
+
+.card-score-tag {
+  padding: 0.28rem 0.65rem;
+  border-radius: var(--radius-full);
+  background: rgba(4, 120, 87, 0.92);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(10, 10, 11, 0.1);
+}
+
 .header-actions {
   display: flex;
   align-items: center;

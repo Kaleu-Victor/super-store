@@ -31,7 +31,7 @@ describe('InfraStack — Super Store Serverless Architecture', () => {
     });
   });
 
-  test('cria todas as 4 funções Lambda (GetProductsFn, CreateOrderFn, ProcessOrderFn e GetOrderFn)', () => {
+  test('cria todas as 5 funções Lambda (GetProductsFn, CreateOrderFn, ProcessOrderFn, GetOrderFn e SearchProductsFn)', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       Handler: 'getProducts.handler',
       Runtime: 'nodejs24.x',
@@ -73,9 +73,34 @@ describe('InfraStack — Super Store Serverless Architecture', () => {
         },
       },
     });
+
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Handler: 'searchProducts.handler',
+      Runtime: 'nodejs24.x',
+      Environment: {
+        Variables: {
+          PRODUCTS_TABLE_NAME: Match.anyValue(),
+          BEDROCK_MODEL_ID: 'amazon.titan-embed-text-v2:0',
+        },
+      },
+    });
   });
 
-  test('expõe as rotas GET /products, POST /orders e GET /orders/{id} no API Gateway HTTP API', () => {
+  test('concede permissão bedrock:InvokeModel para amazon.titan-embed-text-v2:0 em us-east-2', () => {
+    template.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: 'bedrock:InvokeModel',
+            Effect: 'Allow',
+            Resource: 'arn:aws:bedrock:us-east-2::foundation-model/amazon.titan-embed-text-v2:0',
+          }),
+        ]),
+      },
+    });
+  });
+
+  test('expõe as rotas GET /products, POST /orders, GET /orders/{id} e GET /search no API Gateway HTTP API', () => {
     template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
       RouteKey: 'GET /products',
     });
@@ -86,6 +111,10 @@ describe('InfraStack — Super Store Serverless Architecture', () => {
 
     template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
       RouteKey: 'GET /orders/{id}',
+    });
+
+    template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+      RouteKey: 'GET /search',
     });
   });
 
