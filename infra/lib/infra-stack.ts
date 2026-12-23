@@ -103,6 +103,20 @@ export class InfraStack extends cdk.Stack {
       },
     });
 
+    const chatAssistantFn = new lambda.Function(this, 'ChatAssistantFn', {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: 'chatAssistant.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '../lambda')),
+      memorySize: 256,
+      timeout: cdk.Duration.seconds(20),
+      logRetention: logs.RetentionDays.ONE_DAY,
+      environment: {
+        PRODUCTS_TABLE_NAME: productsTable.tableName,
+        EMBEDDING_MODEL_ID: 'amazon.titan-embed-text-v2:0',
+        CHAT_MODEL_ID: 'amazon.nova-lite-v1:0',
+      },
+    });
+
     // Permissões mínimas
     productsTable.grantReadWriteData(getProductsFn);
     productsTable.grantReadData(createOrderFn);
@@ -115,6 +129,16 @@ export class InfraStack extends cdk.Stack {
       new iam.PolicyStatement({
         actions: ['bedrock:InvokeModel'],
         resources: ['arn:aws:bedrock:us-east-2::foundation-model/amazon.titan-embed-text-v2:0'],
+      })
+    );
+    productsTable.grantReadData(chatAssistantFn);
+    chatAssistantFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['bedrock:InvokeModel'],
+        resources: [
+          'arn:aws:bedrock:us-east-2::foundation-model/amazon.titan-embed-text-v2:0',
+          'arn:aws:bedrock:us-east-2::foundation-model/amazon.nova-lite-v1:0',
+        ],
       })
     );
 
@@ -166,6 +190,12 @@ export class InfraStack extends cdk.Stack {
       path: '/search',
       methods: [apigwv2.HttpMethod.GET],
       integration: new integrations.HttpLambdaIntegration('SearchProductsIntegration', searchProductsFn),
+    });
+
+    httpApi.addRoutes({
+      path: '/chat',
+      methods: [apigwv2.HttpMethod.POST],
+      integration: new integrations.HttpLambdaIntegration('ChatAssistantIntegration', chatAssistantFn),
     });
 
     // 5- Hospedagem estática no S3 + Distribuição CloudFront (HTTPS)

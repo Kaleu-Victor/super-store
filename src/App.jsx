@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import arquiteturaImg from './assets/arquitetura.png';
 import { buildCatalogJsonLd, serializeJsonLd } from './geoSchema';
+import ChatWidget from './components/ChatWidget';
 import './App.css';
 
 const formatBRL = (value) =>
@@ -403,6 +404,17 @@ function App() {
     setSelectedCategory('Todos');
     setOnlyFavorites(false);
     setSortBy('featured');
+  };
+
+  const handleScrollToProduct = (productId) => {
+    setCurrentView('store');
+    resetAllFilters();
+    window.setTimeout(() => {
+      const el = document.getElementById(`produto-${productId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
   };
 
   const hasActiveFilters = Boolean(searchTerm || selectedCategory !== 'Todos' || onlyFavorites);
@@ -1685,6 +1697,13 @@ function App() {
           </div>
         </div>
       </footer>
+
+      {/* Widget Flutuante do Chatbot RAG */}
+      <ChatWidget
+        apiUrl={API_URL}
+        onAddToCart={(product) => addToCart(product, false)}
+        onViewProduct={handleScrollToProduct}
+      />
     </div>
   );
 }
