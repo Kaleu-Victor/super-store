@@ -10,7 +10,7 @@ const bedrock = new BedrockRuntimeClient({
 const TABLE_NAME = process.env.PRODUCTS_TABLE_NAME || process.env.PRODUCTS_TABLE;
 const BEDROCK_MODEL_ID = process.env.BEDROCK_MODEL_ID || 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSIONS = 512;
-const MIN_SIMILARITY_SCORE = 0.26;
+const MIN_SIMILARITY_SCORE = 0.15;
 
 const PRODUCT_SEMANTIC_HINTS = {
     1: 'áudio, música, podcast, chamada, som, ouvir música, headset, bluetooth',
