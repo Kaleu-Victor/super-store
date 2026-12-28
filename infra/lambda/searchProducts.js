@@ -10,6 +10,26 @@ const bedrock = new BedrockRuntimeClient({
 const TABLE_NAME = process.env.PRODUCTS_TABLE_NAME || process.env.PRODUCTS_TABLE;
 const BEDROCK_MODEL_ID = process.env.BEDROCK_MODEL_ID || 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSIONS = 512;
+const MIN_SIMILARITY_SCORE = 0.26;
+
+const PRODUCT_SEMANTIC_HINTS = {
+    1: 'áudio, música, podcast, chamada, som, ouvir música, headset, bluetooth',
+    2: 'relógio inteligente, exercício, corrida, saúde, treino, academia, esporte, monitoramento cardíaco',
+    3: 'fotografia, vídeo, filmagem, viagem, vlog, foto, gravação 4K',
+    4: 'calçado esportivo, caminhada, corrida, treino, academia, passeio, sapato confortável',
+    5: 'viagem, trabalho, notebook, trilha leve, escritório, faculdade, laptop',
+    6: 'praia, sol, verão, proteção UV, passeio, acessório solar, dirigir',
+    7: 'café, cozinha, café da manhã, bebida quente, escritório, casa',
+    8: 'iluminação, estudo, leitura, escritório, home office, trabalho, mesa',
+    9: 'água gelada, hidratação, academia, treino, viagem, café quente, trilha, bebida térmica',
+};
+
+const CATEGORY_SEMANTIC_HINTS = {
+    'Eletrônicos': 'tecnologia, gadget, dispositivo eletrônico, presente tech',
+    'Calçados': 'calçado esportivo, caminhada, corrida, treino, academia, passeio',
+    'Acessórios': 'viagem, trabalho, passeio, estilo, uso diário',
+    'Casa': 'cozinha, escritório, utilidades domésticas, rotina em casa',
+};
 
 // Cache em memória no escopo global da Lambda para evitar recomputar embeddings dos produtos
 const productEmbeddingCache = new Map();
@@ -25,8 +45,21 @@ const jsonResponse = (statusCode, payload) => ({
     body: JSON.stringify(payload),
 });
 
-const buildProductSemanticText = (product) =>
-    `${product.name || ''}. Categoria: ${product.category || ''}. ${product.description || ''}`.trim();
+const buildProductSemanticText = (product) => {
+    const productHints = PRODUCT_SEMANTIC_HINTS[Number(product.id)];
+    const categoryHints = CATEGORY_SEMANTIC_HINTS[product.category];
+    const hints = productHints || categoryHints || '';
+
+    return [
+        product.name || '',
+        product.category ? `Categoria: ${product.category}.` : '',
+        product.description || '',
+        hints ? `Sinônimos e casos de uso: ${hints}.` : '',
+    ]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+};
 
 const sanitizeProductForResponse = (product) => {
     const clean = { ...product };
@@ -120,6 +153,7 @@ exports.handler = async (event) => {
                     score: Number(similarity.toFixed(4)),
                 };
             })
+            .filter((product) => product.score >= MIN_SIMILARITY_SCORE)
             .sort((a, b) => b.score - a.score);
 
         return jsonResponse(200, rankedProducts);
