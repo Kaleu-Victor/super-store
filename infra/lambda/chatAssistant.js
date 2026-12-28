@@ -27,7 +27,6 @@ const CHAT_MODEL_ID = process.env.CHAT_MODEL_ID || 'amazon.nova-lite-v1:0';
 const EMBEDDING_DIMENSIONS = 512;
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_HISTORY_MESSAGES = 6;
-const RAG_TOP_K = 5;
 
 // Cache em memória no escopo global da Lambda para evitar recomputar embeddings dos produtos
 const productEmbeddingCache = new Map();
@@ -54,13 +53,6 @@ const normalizeText = (value) =>
 
 const buildProductSemanticText = (product) =>
     `${product.name || ''}. Categoria: ${product.category || ''}. Preço: ${formatBrl(product.price)}. ${product.description || ''}`.trim();
-
-const extractMaxPriceLimit = (text) => {
-    const match = text.match(/(?:at[eé]|menos de|abaixo de|no m[aá]ximo)\s*(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)/i);
-    if (!match) return null;
-    const parsed = Number(match[1].replace(',', '.'));
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-};
 
 async function generateEmbedding(inputText) {
     const command = new InvokeModelCommand({
@@ -233,17 +225,11 @@ exports.handler = async (event) => {
             }))
             .sort((a, b) => b.score - a.score);
 
-        // Se o cliente mencionar um teto explícito de preço (ex.: "até R$ 150"), garante todos os itens dentro da faixa no contexto RAG
-        const maxPriceLimit = extractMaxPriceLimit(message);
-        let contextProducts;
-        if (maxPriceLimit !== null) {
-            const withinBudget = rankedProducts.filter((p) => p.price <= maxPriceLimit);
-            contextProducts = withinBudget.length > 0 ? withinBudget : rankedProducts.slice(0, RAG_TOP_K);
-        } else {
-            contextProducts = rankedProducts.slice(0, RAG_TOP_K);
-        }
-
-        const ragContext = formatRagContext(contextProducts);
+        // Como o catálogo possui poucos produtos (~250 tokens), envia todos ordenados por preço no contexto RAG
+        // para responder com precisão a perguntas comparativas globais (ex.: mais barato / mais caro),
+        // mantendo `rankedProducts` (similaridade semântica) para ordenar os cards retornados em `products`.
+        const contextProductsByPrice = [...rankedProducts].sort((a, b) => a.price - b.price);
+        const ragContext = formatRagContext(contextProductsByPrice);
         const historyMessages = normalizeHistory(body.history);
 
         const converseCommand = new ConverseCommand({
@@ -255,7 +241,7 @@ exports.handler = async (event) => {
                     role: 'user',
                     content: [
                         {
-                            text: `CONTEXTO DO CATÁLOGO DA SUPER STORE:\n${ragContext}\n\nPERGUNTA DO CLIENTE:\n${message}`,
+                            text: `CONTEXTO DO CATÁLOGO DA SUPER STORE (ordenado do menor para o maior preço):\n${ragContext}\n\nPERGUNTA DO CLIENTE:\n${message}`,
                         },
                     ],
                 },
@@ -272,7 +258,7 @@ exports.handler = async (event) => {
             .join('')
             .trim();
 
-        const suggestedProducts = selectSuggestedProducts(contextProducts, reply).map((p) => ({
+        const suggestedProducts = selectSuggestedProducts(rankedProducts, reply).map((p) => ({
             id: p.id,
             name: p.name,
             price: p.price,

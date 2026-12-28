@@ -21,6 +21,16 @@ const formatBRL = (value) =>
     currency: 'BRL',
   }).format(Number(value) || 0);
 
+const renderFormattedMessage = (text) => {
+  const parts = String(text || '').split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+    return part;
+  });
+};
+
 function ChatWidget({ apiUrl, onAddToCart, onViewProduct }) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([INITIAL_WELCOME]);
@@ -186,7 +196,11 @@ function ChatWidget({ apiUrl, onAddToCart, onViewProduct }) {
                 className={`chat-bubble-wrap ${msg.role === 'user' ? 'is-user' : 'is-assistant'}`}
               >
                 <div className={`chat-bubble ${msg.isError ? 'is-error' : ''}`}>
-                  <p>{msg.content}</p>
+                  <p>
+                    {msg.role === 'assistant'
+                      ? renderFormattedMessage(msg.content)
+                      : msg.content}
+                  </p>
                 </div>
 
                 {msg.products && msg.products.length > 0 && (
