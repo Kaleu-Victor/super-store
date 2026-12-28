@@ -10,7 +10,17 @@ const bedrock = new BedrockRuntimeClient({
 const TABLE_NAME = process.env.PRODUCTS_TABLE_NAME || process.env.PRODUCTS_TABLE;
 const BEDROCK_MODEL_ID = process.env.BEDROCK_MODEL_ID || 'amazon.titan-embed-text-v2:0';
 const EMBEDDING_DIMENSIONS = 512;
-const MIN_SIMILARITY_SCORE = 0.15;
+const MIN_SIMILARITY_SCORE = 0.18;
+const MAX_HYBRID_SCORE = 0.98;
+const PRIMARY_MATCH_BOOST = 0.4;
+const SECONDARY_MATCH_BOOST = 0.2;
+
+const STOPWORDS = new Set([
+    'a', 'as', 'o', 'os', 'e', 'ou', 'de', 'da', 'do', 'das', 'dos',
+    'em', 'no', 'na', 'nos', 'nas', 'para', 'pra', 'por', 'com', 'sem',
+    'um', 'uma', 'uns', 'umas', 'que', 'qual', 'quais', 'quero', 'preciso',
+    'item', 'itens', 'produto', 'produtos', 'algo', 'coisa', 'coisas',
+]);
 
 const PRODUCT_SEMANTIC_HINTS = {
     1: 'áudio, música, podcast, chamada, som, ouvir música, headset, bluetooth',
@@ -64,7 +74,46 @@ const normalizeKey = (value) =>
         .replace(/[\u0300-\u036f]/g, '')
         .trim();
 
-const getSemanticHints = (product) => {
+const tokenizeText = (value) =>
+    normalizeKey(value)
+        .split(/[^a-z0-9]+/)
+        .filter((token) => token.length >= 2);
+
+const tokenizeQuery = (query) => {
+    const unique = new Set(
+        tokenizeText(query).filter((token) => !STOPWORDS.has(token))
+    );
+    return Array.from(unique);
+};
+
+const singularizeToken = (token) => {
+    if (token.length >= 5 && token.endsWith('ns')) {
+        return `${token.slice(0, -2)}m`;
+    }
+    if (token.length >= 4 && token.endsWith('s') && !token.endsWith('ss')) {
+        return token.slice(0, -1);
+    }
+    return token;
+};
+
+const tokenMatchesWords = (queryToken, targetWords) => {
+    const normalizedQuery = singularizeToken(queryToken);
+    return targetWords.some((word) => {
+        const normalizedWord = singularizeToken(word);
+        if (normalizedWord === normalizedQuery || word === queryToken) {
+            return true;
+        }
+        if (normalizedQuery.length >= 4 && normalizedWord.length >= 4) {
+            return (
+                normalizedWord.startsWith(normalizedQuery) ||
+                normalizedQuery.startsWith(normalizedWord)
+            );
+        }
+        return false;
+    });
+};
+
+const getProductSpecificHints = (product) => {
     const idKey = Number(product.id ?? product.sku);
     if (Number.isInteger(idKey) && PRODUCT_SEMANTIC_HINTS[idKey]) {
         return PRODUCT_SEMANTIC_HINTS[idKey];
@@ -78,13 +127,19 @@ const getSemanticHints = (product) => {
         if (matchedByName) return matchedByName.hints;
     }
 
+    return '';
+};
+
+const getCategoryHints = (product) => {
     const normalizedCategory = normalizeKey(product.category);
     if (normalizedCategory && CATEGORY_SEMANTIC_HINTS[normalizedCategory]) {
         return CATEGORY_SEMANTIC_HINTS[normalizedCategory];
     }
-
     return '';
 };
+
+const getSemanticHints = (product) =>
+    getProductSpecificHints(product) || getCategoryHints(product);
 
 const buildProductSemanticText = (product) => {
     const hints = getSemanticHints(product);
@@ -98,6 +153,42 @@ const buildProductSemanticText = (product) => {
         .filter(Boolean)
         .join(' ')
         .trim();
+};
+
+const computeKeywordBoost = (queryTokens, product) => {
+    if (!Array.isArray(queryTokens) || queryTokens.length === 0) {
+        return 0;
+    }
+
+    const primaryWords = tokenizeText(
+        `${product.name || ''} ${getProductSpecificHints(product)}`
+    );
+    const secondaryWords = tokenizeText(
+        `${product.category || ''} ${product.description || ''} ${getCategoryHints(product)}`
+    );
+
+    let primaryMatches = 0;
+    let secondaryMatches = 0;
+
+    for (const token of queryTokens) {
+        if (tokenMatchesWords(token, primaryWords)) {
+            primaryMatches += 1;
+        } else if (tokenMatchesWords(token, secondaryWords)) {
+            secondaryMatches += 1;
+        }
+    }
+
+    let boost = 0;
+    if (primaryMatches > 0) {
+        boost += PRIMARY_MATCH_BOOST + (primaryMatches - 1) * 0.12;
+    }
+    if (secondaryMatches > 0) {
+        boost +=
+            (primaryMatches > 0 ? 0.1 : SECONDARY_MATCH_BOOST) +
+            (secondaryMatches - 1) * 0.08;
+    }
+
+    return Number(Math.min(MAX_HYBRID_SCORE, boost).toFixed(4));
 };
 
 const sanitizeProductForResponse = (product) => {
@@ -234,6 +325,7 @@ exports.handler = async (event) => {
             return jsonResponse(200, []);
         }
 
+        const queryTokens = tokenizeQuery(query);
         const [queryEmbedding, productEmbeddingEntries] = await Promise.all([
             generateEmbedding(query),
             Promise.all(products.map((product) => getProductEmbedding(product))),
@@ -242,11 +334,21 @@ exports.handler = async (event) => {
         const scoredProducts = products
             .map((product, index) => {
                 const entry = productEmbeddingEntries[index];
-                const similarity = cosineSimilarity(queryEmbedding, entry.vector);
-                const safeScore = Number.isFinite(similarity) ? Number(similarity.toFixed(4)) : 0;
+                const rawSemantic = cosineSimilarity(queryEmbedding, entry.vector);
+                const semanticScore = Number.isFinite(rawSemantic)
+                    ? Number(rawSemantic.toFixed(4))
+                    : 0;
+                const keywordBoost = computeKeywordBoost(queryTokens, product);
+                const hybridScore = Math.min(
+                    MAX_HYBRID_SCORE,
+                    Number((Math.max(0, semanticScore) + keywordBoost).toFixed(4))
+                );
+
                 return {
                     ...sanitizeProductForResponse(product),
-                    score: safeScore,
+                    score: hybridScore,
+                    _semanticScore: semanticScore,
+                    _keywordBoost: keywordBoost,
                     _embeddingSource: entry.source,
                     _embeddingLength: entry.vector.length,
                 };
@@ -254,27 +356,35 @@ exports.handler = async (event) => {
             .sort((a, b) => b.score - a.score);
 
         console.log(
-            'Busca semântica — scores antes do filtro:',
+            'Busca híbrida — scores antes do filtro:',
             JSON.stringify({
                 query,
+                queryTokens,
                 productsCount: products.length,
                 queryEmbeddingLength: queryEmbedding.length,
                 minSimilarityScore: MIN_SIMILARITY_SCORE,
                 scores: scoredProducts.map((p) => ({
                     id: p.id,
-                    sku: p.sku ?? null,
                     name: p.name,
-                    category: p.category,
+                    semanticScore: p._semanticScore,
+                    keywordBoost: p._keywordBoost,
                     score: p.score,
                     source: p._embeddingSource,
-                    dim: p._embeddingLength,
                 })),
             })
         );
 
         const filteredProducts = scoredProducts
             .filter((product) => product.score >= MIN_SIMILARITY_SCORE)
-            .map(({ _embeddingSource, _embeddingLength, ...product }) => product);
+            .map(
+                ({
+                    _semanticScore,
+                    _keywordBoost,
+                    _embeddingSource,
+                    _embeddingLength,
+                    ...product
+                }) => product
+            );
 
         return jsonResponse(200, filteredProducts);
     } catch (err) {
