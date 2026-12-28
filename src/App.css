@@ -218,13 +218,20 @@
 
 .header-search-input {
   width: 100%;
-  padding: 0.56rem 2.1rem 0.56rem 2.45rem;
+  padding: 0.56rem 2.75rem 0.56rem 2.45rem;
   border-radius: var(--radius-full);
   border: 1px solid var(--border-subtle);
   background: var(--surface-stone);
   color: var(--ink-950);
   font-size: 0.855rem;
   transition: all 220ms var(--ease-standard);
+}
+
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }
 
 .header-search-input::placeholder {
