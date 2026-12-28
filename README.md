@@ -3,14 +3,13 @@
 * **Loja Online (CloudFront HTTPS):** https://d321eewnd78ty7.cloudfront.net
 * **Distribuição CloudFront:** `E1ST9Z8GG4WLHU`
 * **API HTTP (API Gateway):** `https://miqoysq99k.execute-api.us-east-2.amazonaws.com`
-* **Relatório Técnico de GEO:** [RELATORIO_GEO.md](RELATORIO_GEO.md)
 
 Aplicação de e-commerce **Headless Serverless** desenvolvida para o **Bootcamp AWS AI FDE for Commerce**, construída com **React + Vite** no front-end, **AWS CDK (TypeScript)** para infraestrutura como código e **Amazon Bedrock (`us-east-2`)** para busca semântica e assistente virtual RAG.
 
 ### Resumo do que foi implementado (Desafio 2)
 
 * **Aplicação publicada (CloudFront HTTPS):** https://d321eewnd78ty7.cloudfront.net
-* **SEO / GEO para 100% do catálogo:** JSON-LD Schema.org (`OnlineStore` + `ItemList` com todos os 9 `Product` + `Offer` em `BRL`), fallback semântico `<noscript>` injetado no build via plugin Vite, âncoras `#produto-{id}` e `public/robots.txt` liberando crawlers de busca de IA (`OAI-SearchBot` e `*`) enquanto bloqueia bots de treinamento (`GPTBot`, `Google-Extended`). Detalhes completos em [RELATORIO_GEO.md](RELATORIO_GEO.md).
+* **SEO / GEO para 100% do catálogo:** JSON-LD Schema.org (`OnlineStore` + `ItemList` com todos os 9 `Product` + `Offer` em `BRL`), fallback semântico `<noscript>` injetado no build via plugin Vite, âncoras `#produto-{id}` e `public/robots.txt` liberando crawlers de busca de IA (`OAI-SearchBot` e `*`) enquanto bloqueia bots de treinamento (`GPTBot`, `Google-Extended`).
 * **Busca Semântica (`GET /search`):** embeddings de 512 dimensões com `amazon.titan-embed-text-v2:0` no Amazon Bedrock, cache em memória na Lambda e ranqueamento por similaridade de cosseno (com debounce e fallback local no front-end).
 * **Chatbot RAG (`POST /chat`):** assistente virtual flutuante integrado ao catálogo real do DynamoDB, ranqueamento semântico (`amazon.titan-embed-text-v2:0`) e geração com grounding estrito via `amazon.nova-lite-v1:0` (`ConverseCommand`).
 
@@ -232,7 +231,9 @@ Mantenha respostas concisas e fáceis de ler (no máximo 2 parágrafos curtos ou
 
 ### 4. GEO (Generative Engine Optimization)
 
-Todas as implementações de GEO (JSON-LD `@graph` com `OnlineStore` + `ItemList` dos 9 produtos, injeção estática via plugin do Vite, fallback `<noscript>`, política de `robots.txt` para crawlers de IA, deep-linking `#produto-{id}` e invalidação no CloudFront `E1ST9Z8GG4WLHU`) estão documentadas em detalhes no [RELATORIO_GEO.md](RELATORIO_GEO.md).
+* **JSON-LD Schema.org (`src/geoSchema.js` + `vite.config.js`):** injeta no build (`dist/index.html`) um `@graph` com `OnlineStore` e `ItemList` contendo todos os 9 produtos (`Product` + `Offer`, `price` em string decimal, `priceCurrency: "BRL"`, `InStock`, `NewCondition`, sem `brand` inventada) e âncoras `#produto-{id}` sincronizadas em `src/App.jsx`.
+* **Fallback `<noscript>`:** gera no build o catálogo completo em HTML semântico (título, categoria, SKU, descrição objetiva e preço em `R$`) para crawlers que não executam JavaScript.
+* **`public/robots.txt`:** libera crawlers de busca (`OAI-SearchBot` e `*` com `Allow: /`) e bloqueia bots de treinamento (`GPTBot` e `Google-Extended` com `Disallow: /`).
 
 ---
 
