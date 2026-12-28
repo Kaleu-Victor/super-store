@@ -24,11 +24,23 @@ const PRODUCT_SEMANTIC_HINTS = {
     9: 'água gelada, hidratação, academia, treino, viagem, café quente, trilha, bebida térmica',
 };
 
+const NAME_KEYWORD_HINTS = [
+    { match: 'fone', hints: PRODUCT_SEMANTIC_HINTS[1] },
+    { match: 'smartwatch', hints: PRODUCT_SEMANTIC_HINTS[2] },
+    { match: 'camera', hints: PRODUCT_SEMANTIC_HINTS[3] },
+    { match: 'tenis', hints: PRODUCT_SEMANTIC_HINTS[4] },
+    { match: 'mochila', hints: PRODUCT_SEMANTIC_HINTS[5] },
+    { match: 'oculos', hints: PRODUCT_SEMANTIC_HINTS[6] },
+    { match: 'cafeteira', hints: PRODUCT_SEMANTIC_HINTS[7] },
+    { match: 'luminaria', hints: PRODUCT_SEMANTIC_HINTS[8] },
+    { match: 'garrafa', hints: PRODUCT_SEMANTIC_HINTS[9] },
+];
+
 const CATEGORY_SEMANTIC_HINTS = {
-    'Eletrônicos': 'tecnologia, gadget, dispositivo eletrônico, presente tech',
-    'Calçados': 'calçado esportivo, caminhada, corrida, treino, academia, passeio',
-    'Acessórios': 'viagem, trabalho, passeio, estilo, uso diário',
-    'Casa': 'cozinha, escritório, utilidades domésticas, rotina em casa',
+    eletronicos: 'tecnologia, gadget, dispositivo eletrônico, presente tech',
+    calcados: 'calçado esportivo, caminhada, corrida, treino, academia, passeio',
+    acessorios: 'viagem, trabalho, passeio, estilo, uso diário',
+    casa: 'cozinha, escritório, utilidades domésticas, rotina em casa',
 };
 
 // Cache em memória no escopo global da Lambda para evitar recomputar embeddings dos produtos
@@ -45,10 +57,37 @@ const jsonResponse = (statusCode, payload) => ({
     body: JSON.stringify(payload),
 });
 
+const normalizeKey = (value) =>
+    String(value || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+
+const getSemanticHints = (product) => {
+    const idKey = Number(product.id ?? product.sku);
+    if (Number.isInteger(idKey) && PRODUCT_SEMANTIC_HINTS[idKey]) {
+        return PRODUCT_SEMANTIC_HINTS[idKey];
+    }
+
+    const normalizedName = normalizeKey(product.name);
+    if (normalizedName) {
+        const matchedByName = NAME_KEYWORD_HINTS.find((entry) =>
+            normalizedName.includes(entry.match)
+        );
+        if (matchedByName) return matchedByName.hints;
+    }
+
+    const normalizedCategory = normalizeKey(product.category);
+    if (normalizedCategory && CATEGORY_SEMANTIC_HINTS[normalizedCategory]) {
+        return CATEGORY_SEMANTIC_HINTS[normalizedCategory];
+    }
+
+    return '';
+};
+
 const buildProductSemanticText = (product) => {
-    const productHints = PRODUCT_SEMANTIC_HINTS[Number(product.id)];
-    const categoryHints = CATEGORY_SEMANTIC_HINTS[product.category];
-    const hints = productHints || categoryHints || '';
+    const hints = getSemanticHints(product);
 
     return [
         product.name || '',
@@ -67,6 +106,11 @@ const sanitizeProductForResponse = (product) => {
     return clean;
 };
 
+const isValidEmbeddingVector = (vec, expectedLength = EMBEDDING_DIMENSIONS) =>
+    Array.isArray(vec) &&
+    vec.length === expectedLength &&
+    vec.every((value) => typeof value === 'number' && Number.isFinite(value));
+
 async function generateEmbedding(inputText) {
     const command = new InvokeModelCommand({
         modelId: BEDROCK_MODEL_ID,
@@ -80,35 +124,62 @@ async function generateEmbedding(inputText) {
     });
 
     const response = await bedrock.send(command);
-    const decoded = new TextDecoder('utf-8').decode(response.body);
+    const decoded =
+        typeof response.body === 'string'
+            ? response.body
+            : Buffer.from(response.body).toString('utf-8');
     const parsed = JSON.parse(decoded);
 
-    if (!Array.isArray(parsed.embedding) || parsed.embedding.length === 0) {
-        throw new Error('Resposta do Bedrock não retornou um vetor de embedding válido.');
+    const rawVector = Array.isArray(parsed.embedding)
+        ? parsed.embedding
+        : Array.isArray(parsed.embeddingsByType?.float)
+          ? parsed.embeddingsByType.float
+          : null;
+
+    if (!rawVector || rawVector.length === 0) {
+        throw new Error(
+            `Resposta do Bedrock sem vetor de embedding válido. Chaves recebidas: ${Object.keys(parsed || {}).join(', ')}`
+        );
     }
 
-    return parsed.embedding;
+    const numericVector = rawVector.map(Number);
+    if (!numericVector.every(Number.isFinite)) {
+        throw new Error('Vetor de embedding retornado pelo Bedrock contém valores não numéricos (NaN/Infinity).');
+    }
+
+    return numericVector;
 }
 
 async function getProductEmbedding(product) {
+    if (isValidEmbeddingVector(product.embedding, EMBEDDING_DIMENSIONS)) {
+        return { vector: product.embedding, source: 'dynamodb' };
+    }
+
     if (Array.isArray(product.embedding) && product.embedding.length > 0) {
-        return product.embedding;
+        console.warn(
+            `Ignorando embedding armazenado no DynamoDB para produto id=${product.id} (dimensão=${product.embedding.length}, esperado=${EMBEDDING_DIMENSIONS}).`
+        );
     }
 
     const semanticText = buildProductSemanticText(product);
-    const cacheKey = `${product.id}:${semanticText}`;
+    const cacheKey = `${product.id ?? product.sku ?? product.name}:${semanticText}`;
 
     if (productEmbeddingCache.has(cacheKey)) {
-        return productEmbeddingCache.get(cacheKey);
+        return { vector: productEmbeddingCache.get(cacheKey), source: 'cache' };
     }
 
     const vector = await generateEmbedding(semanticText);
     productEmbeddingCache.set(cacheKey, vector);
-    return vector;
+    return { vector, source: 'bedrock' };
 }
 
 function cosineSimilarity(vecA, vecB) {
-    if (!Array.isArray(vecA) || !Array.isArray(vecB) || vecA.length !== vecB.length || vecA.length === 0) {
+    if (!Array.isArray(vecA) || !Array.isArray(vecB) || vecA.length === 0 || vecB.length === 0) {
+        return 0;
+    }
+
+    if (vecA.length !== vecB.length) {
+        console.warn(`Dimensões incompatíveis na similaridade de cosseno: ${vecA.length} vs ${vecB.length}`);
         return 0;
     }
 
@@ -117,21 +188,39 @@ function cosineSimilarity(vecA, vecB) {
     let normB = 0;
 
     for (let i = 0; i < vecA.length; i++) {
-        const a = vecA[i];
-        const b = vecB[i];
+        const a = Number(vecA[i]);
+        const b = Number(vecB[i]);
+        if (!Number.isFinite(a) || !Number.isFinite(b)) {
+            return 0;
+        }
         dot += a * b;
         normA += a * a;
         normB += b * b;
     }
 
     const denominator = Math.sqrt(normA) * Math.sqrt(normB);
-    return denominator === 0 ? 0 : dot / denominator;
+    if (!Number.isFinite(denominator) || denominator === 0) {
+        return 0;
+    }
+
+    const similarity = dot / denominator;
+    return Number.isFinite(similarity) ? similarity : 0;
 }
+
+const extractQueryParam = (event) => {
+    if (typeof event.queryStringParameters?.q === 'string') {
+        return event.queryStringParameters.q.trim();
+    }
+    if (typeof event.rawQueryString === 'string' && event.rawQueryString.length > 0) {
+        const params = new URLSearchParams(event.rawQueryString);
+        return (params.get('q') || '').trim();
+    }
+    return '';
+};
 
 exports.handler = async (event) => {
     try {
-        const rawQuery = event.queryStringParameters?.q;
-        const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
+        const query = extractQueryParam(event);
 
         const scanResult = await ddb.send(new ScanCommand({ TableName: TABLE_NAME }));
         const products = (scanResult.Items || []).sort((a, b) => Number(a.id) - Number(b.id));
@@ -140,23 +229,54 @@ exports.handler = async (event) => {
             return jsonResponse(200, products.map(sanitizeProductForResponse));
         }
 
-        const [queryEmbedding, productEmbeddings] = await Promise.all([
+        if (products.length === 0) {
+            console.log(JSON.stringify({ query, productsCount: 0, message: 'ProductsTable vazia.' }));
+            return jsonResponse(200, []);
+        }
+
+        const [queryEmbedding, productEmbeddingEntries] = await Promise.all([
             generateEmbedding(query),
             Promise.all(products.map((product) => getProductEmbedding(product))),
         ]);
 
-        const rankedProducts = products
+        const scoredProducts = products
             .map((product, index) => {
-                const similarity = cosineSimilarity(queryEmbedding, productEmbeddings[index]);
+                const entry = productEmbeddingEntries[index];
+                const similarity = cosineSimilarity(queryEmbedding, entry.vector);
+                const safeScore = Number.isFinite(similarity) ? Number(similarity.toFixed(4)) : 0;
                 return {
                     ...sanitizeProductForResponse(product),
-                    score: Number(similarity.toFixed(4)),
+                    score: safeScore,
+                    _embeddingSource: entry.source,
+                    _embeddingLength: entry.vector.length,
                 };
             })
-            .filter((product) => product.score >= MIN_SIMILARITY_SCORE)
             .sort((a, b) => b.score - a.score);
 
-        return jsonResponse(200, rankedProducts);
+        console.log(
+            'Busca semântica — scores antes do filtro:',
+            JSON.stringify({
+                query,
+                productsCount: products.length,
+                queryEmbeddingLength: queryEmbedding.length,
+                minSimilarityScore: MIN_SIMILARITY_SCORE,
+                scores: scoredProducts.map((p) => ({
+                    id: p.id,
+                    sku: p.sku ?? null,
+                    name: p.name,
+                    category: p.category,
+                    score: p.score,
+                    source: p._embeddingSource,
+                    dim: p._embeddingLength,
+                })),
+            })
+        );
+
+        const filteredProducts = scoredProducts
+            .filter((product) => product.score >= MIN_SIMILARITY_SCORE)
+            .map(({ _embeddingSource, _embeddingLength, ...product }) => product);
+
+        return jsonResponse(200, filteredProducts);
     } catch (err) {
         console.error('Erro na busca semântica:', err);
         return jsonResponse(500, { error: 'Erro interno ao executar busca semântica.' });
